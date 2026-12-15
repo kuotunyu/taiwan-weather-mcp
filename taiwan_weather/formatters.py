@@ -27,23 +27,37 @@ def format_forecast(records: dict) -> str:
     sections = []
     for loc in records["location"]:
         name = loc["locationName"]
-        elements = {el["elementName"]: el["time"] for el in loc["weatherElement"]}
-        wx, pop = elements["Wx"], elements["PoP"]
-        min_t, max_t, ci = elements["MinT"], elements["MaxT"], elements["CI"]
+        # 各欄位的回傳順序可不同，必須以完整起訖時間配對。
+        required = {"Wx", "PoP", "MinT", "MaxT", "CI"}
+        elements = {}
+        for element in loc["weatherElement"]:
+            key = element["elementName"]
+            if key not in required:
+                continue
+            if key in elements:
+                raise ValueError("Duplicate forecast element")
+            periods = {}
+            for item in element["time"]:
+                period = (item["startTime"], item["endTime"])
+                if not all(period) or period[0] >= period[1] or period in periods:
+                    raise ValueError("Invalid or duplicate forecast period")
+                periods[period] = item["parameter"]["parameterName"]
+            elements[key] = periods
+        if elements.keys() != required or not elements["Wx"]:
+            raise ValueError("Missing forecast element or period")
+        if any(values.keys() != elements["Wx"].keys() for values in elements.values()):
+            raise ValueError("Forecast periods do not match")
 
         lines = [f"【{name}】未來 36 小時天氣預報"]
-        for i in range(len(wx)):
-            start, end = wx[i]["startTime"], wx[i]["endTime"]
+        for period in sorted(elements["Wx"]):
+            start, end = period
             label = _period_label(start)
             label_part = f"（{label}）" if label else ""
             lines.append(f"■ {_short_time(start)} ～ {_short_time(end)}{label_part}")
-            lines.append(f"   天氣：{wx[i]['parameter']['parameterName']}")
-            lines.append(f"   降雨機率：{pop[i]['parameter']['parameterName']}%")
-            lines.append(
-                f"   溫度：{min_t[i]['parameter']['parameterName']}°C"
-                f" ～ {max_t[i]['parameter']['parameterName']}°C"
-            )
-            lines.append(f"   舒適度：{ci[i]['parameter']['parameterName']}")
+            lines.append(f"   天氣：{elements['Wx'][period]}")
+            lines.append(f"   降雨機率：{elements['PoP'][period]}%")
+            lines.append(f"   溫度：{elements['MinT'][period]}°C ～ {elements['MaxT'][period]}°C")
+            lines.append(f"   舒適度：{elements['CI'][period]}")
         sections.append("\n".join(lines))
 
     return "\n\n".join(sections) + f"\n\n{SOURCE_LINE}"
