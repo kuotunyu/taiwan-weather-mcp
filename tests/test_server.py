@@ -40,6 +40,42 @@ def mock_dataset(dataset_id: str, records: dict):
 
 
 @respx.mock
+async def test_forecast_matches_periods_even_when_elements_are_reordered():
+    records = make_forecast_records("臺中市")
+    elements = records["location"][0]["weatherElement"]
+    for element in elements:
+        if element["elementName"] in {"PoP", "MinT", "CI"}:
+            element["time"].reverse()
+    mock_dataset("F-C0032-001", records)
+    text = await call_tool("get_forecast", {"city": "台中"})
+    first = text.split("■")[1]
+    assert "降雨機率：20%" in first and "舒適度：悶熱" in first
+
+
+@pytest.mark.parametrize("defect", ["missing", "duplicate", "end", "extra", "empty"])
+@respx.mock
+async def test_forecast_rejects_ambiguous_periods(defect):
+    records = make_forecast_records("臺中市")
+    elements = records["location"][0]["weatherElement"]
+    rain = next(e["time"] for e in elements if e["elementName"] == "PoP")
+    if defect == "missing":
+        rain.pop()
+    elif defect == "duplicate":
+        rain[1] = rain[0]
+    elif defect == "end":
+        rain[0]["endTime"] = rain[1]["endTime"]
+    elif defect == "extra":
+        rain.append(rain[0])
+    else:
+        for element in elements:
+            element["time"].clear()
+    mock_dataset("F-C0032-001", records)
+    assert await call_tool("get_forecast", {"city": "台中"}) == MSG_SCHEMA_MISMATCH.format(
+        dataset="F-C0032-001"
+    )
+
+
+@respx.mock
 async def test_get_forecast_happy_path():
     route = mock_dataset("F-C0032-001", make_forecast_records("臺中市"))
     text = await call_tool("get_forecast", {"city": "台中"})

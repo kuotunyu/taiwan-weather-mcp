@@ -3,6 +3,13 @@
 本專案遵循 [Keep a Changelog](https://keepachangelog.com/zh-TW/1.1.0/) 與
 [語意化版本](https://semver.org/lang/zh-TW/)。
 
+## [Unreleased]
+
+### Fixed
+
+- 依預報起訖時間配對天氣、降雨機率、舒適度與溫度欄位。拒絕缺漏、重複或無法配對的時段。
+- 限定相容的 MCP SDK 版本（`>=1.30.0,<2`），避免從原始碼或 wheel 全新安裝時載入不相容的 SDK。同步更新相依鎖檔。
+
 ## [0.1.0] - 2026-07-08
 
 ### Added

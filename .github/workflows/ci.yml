@@ -28,6 +28,12 @@ jobs:
       - name: 測試（pytest，離線 fixtures，覆蓋率門檻 90%）
         run: uv run pytest --cov=taiwan_weather --cov=server --cov-report=term --cov-fail-under=90
 
+      - name: 驗證全新安裝的 wheel 可載入 MCP 伺服器
+        if: runner.os == 'Linux'
+        run: |
+          uv build --wheel --out-dir "$RUNNER_TEMP/weather-wheel"
+          uv run --isolated --no-project --python 3.12 --with "$RUNNER_TEMP"/weather-wheel/*.whl python -I -c "from taiwan_weather.server import mcp"
+
   secret-scan:
     runs-on: ubuntu-latest
     steps:
