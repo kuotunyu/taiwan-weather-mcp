@@ -31,25 +31,19 @@ def test_warnings_empty_is_explicit():
     assert format_warnings(records) == MSG_NO_WARNINGS
 
 
-def test_warnings_grouped_by_phenomena():
-    def loc(name, phenomena):
-        return {
-            "locationName": name,
-            "hazardConditions": {
-                "hazards": [
-                    {
-                        "info": {"phenomena": phenomena, "significance": "特報"},
-                        "validTime": {
-                            "startTime": "2026-07-07 10:00:00",
-                            "endTime": "2026-07-08 06:00:00",
-                        },
-                    }
-                ]
-            },
-        }
+def _warning_location(name, phenomena, valid_time):
+    hazard = {"info": {"phenomena": phenomena, "significance": "特報"}, "validTime": valid_time}
+    return {"locationName": name, "hazardConditions": {"hazards": [hazard]}}
 
+
+def test_warnings_grouped_by_phenomena():
+    period = {"startTime": "2026-07-07 10:00:00", "endTime": "2026-07-08 06:00:00"}
     records = {
-        "location": [loc("基隆市", "陸上強風"), loc("宜蘭縣", "陸上強風"), loc("花蓮縣", "大雨")]
+        "location": [
+            _warning_location("基隆市", "陸上強風", period),
+            _warning_location("宜蘭縣", "陸上強風", period),
+            _warning_location("花蓮縣", "大雨", period),
+        ]
     }
     text = format_warnings(records)
     assert "目前生效中的天氣特報（2 種）" in text
@@ -57,6 +51,51 @@ def test_warnings_grouped_by_phenomena():
     assert "影響區域：基隆市、宜蘭縣" in text
     assert "■ 大雨特報" in text
     assert "有效時間：07/07 10:00 ～ 07/08 06:00" in text
+
+
+def test_warnings_keep_counties_with_their_own_periods():
+    first = {"startTime": "2026-07-07 08:00:00", "endTime": "2026-07-07 12:00:00"}
+    second = {"startTime": "2026-07-07 10:00:00", "endTime": "2026-07-07 18:00:00"}
+    records = {
+        "location": [
+            _warning_location("基隆市", "大雨", first),
+            _warning_location("宜蘭縣", "大雨", second),
+            _warning_location("花蓮縣", "大雨", first),
+            _warning_location("基隆市", "大雨", first),
+        ]
+    }
+    text = format_warnings(records)
+    assert "目前生效中的天氣特報（1 種）" in text
+    assert text.count("■ 大雨特報") == 1
+    assert text.count("有效時間") == 2
+    assert "影響區域：基隆市、花蓮縣\n   有效時間：07/07 08:00 ～ 07/07 12:00" in text
+    assert "影響區域：宜蘭縣\n   有效時間：07/07 10:00 ～ 07/07 18:00" in text
+
+
+def test_warnings_keep_disjoint_periods_for_one_county():
+    early = {"startTime": "2026-07-07 20:00:00", "endTime": "2026-07-08 02:00:00"}
+    late = {"startTime": "2026-07-08 10:00:00", "endTime": "2026-07-08 12:00:00"}
+    county = _warning_location("宜蘭縣", "大雨", early)
+    county["hazardConditions"]["hazards"].append(
+        {"info": {"phenomena": "大雨", "significance": "特報"}, "validTime": late}
+    )
+    text = format_warnings({"location": [county]})
+    assert "影響區域：宜蘭縣\n   有效時間：07/07 20:00 ～ 07/08 02:00" in text
+    assert "影響區域：宜蘭縣\n   有效時間：07/08 10:00 ～ 07/08 12:00" in text
+
+
+def test_warnings_do_not_borrow_missing_times_from_other_counties():
+    records = {
+        "location": [
+            _warning_location("基隆市", "大雨", {"startTime": "2026-07-07 08:00:00"}),
+            _warning_location("宜蘭縣", "大雨", {"endTime": "2026-07-07 12:00:00"}),
+            _warning_location("花蓮縣", "大雨", None),
+        ]
+    }
+    text = format_warnings(records)
+    assert "影響區域：基隆市\n   有效時間：07/07 08:00 ～ 未提供" in text
+    assert "影響區域：宜蘭縣\n   有效時間：未提供 ～ 07/07 12:00" in text
+    assert "影響區域：花蓮縣\n   有效時間：未提供\n" in text
 
 
 def test_earthquakes_empty_is_explicit():
