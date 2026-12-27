@@ -67,9 +67,8 @@ def format_forecast(records: dict) -> str:
 
 
 def format_warnings(records: dict) -> str:
-    """W-C0033-001 records → 依「特報種類」彙整影響縣市與有效時間。"""
-    # (phenomena, significance) -> {"counties": [...], "starts": [...], "ends": [...]}
-    groups: dict[tuple[str, str], dict] = {}
+    """W-C0033-001 records → 各類特報下，僅合併起訖時間相同的縣市。"""
+    groups: dict[tuple[str, str], dict[tuple[str, str], list[str]]] = {}
     for loc in records["location"]:
         hazards = (loc.get("hazardConditions") or {}).get("hazards") or []
         for hz in hazards:
@@ -78,29 +77,28 @@ def format_warnings(records: dict) -> str:
             significance = info.get("significance", "")
             if not phenomena:
                 continue
-            g = groups.setdefault(
-                (phenomena, significance), {"counties": [], "starts": [], "ends": []}
-            )
-            county = loc["locationName"]
-            if county not in g["counties"]:
-                g["counties"].append(county)
+            periods = groups.setdefault((phenomena, significance), {})
             valid = hz.get("validTime") or {}
-            if valid.get("startTime"):
-                g["starts"].append(valid["startTime"])
-            if valid.get("endTime"):
-                g["ends"].append(valid["endTime"])
+            period = (valid.get("startTime") or "", valid.get("endTime") or "")
+            counties = periods.setdefault(period, [])
+            county = loc["locationName"]
+            if county not in counties:
+                counties.append(county)
 
     if not groups:
         return MSG_NO_WARNINGS
 
     lines = [f"目前生效中的天氣特報（{len(groups)} 種）：", ""]
-    for (phenomena, significance), g in groups.items():
+    for (phenomena, significance), periods in groups.items():
         lines.append(f"■ {phenomena}{significance}")
-        lines.append(f"   影響區域：{'、'.join(g['counties'])}")
-        if g["starts"] and g["ends"]:
-            lines.append(
-                f"   有效時間：{_short_time(min(g['starts']))} ～ {_short_time(max(g['ends']))}"
-            )
+        for (start, end), counties in periods.items():
+            lines.append(f"   影響區域：{'、'.join(counties)}")
+            if start or end:
+                begin = _short_time(start) if start else "未提供"
+                finish = _short_time(end) if end else "未提供"
+                lines.append(f"   有效時間：{begin} ～ {finish}")
+            else:
+                lines.append("   有效時間：未提供")
     lines += ["", SOURCE_LINE]
     return "\n".join(lines)
 
